@@ -1,0 +1,3 @@
+qnx_node/build/
+dashboard/__pycache__/
+*.pyc

@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QNX Reflex Engine · Live telemetry</title>
+<meta name="description" content="Live telemetry for a 1 kHz robot reflex loop on QNX Neutrino: loop timing, jitter, missed deadlines and CPU stress.">
+<meta property="og:title" content="QNX Reflex Engine · Live telemetry">
+<meta property="og:description" content="A 1 kHz SCHED_FIFO reflex loop on QNX Neutrino, measured live under 100% CPU load.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23000'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%2322d3ee'/%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='%2322d3ee' stroke-opacity='.4' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<!-- Offline fallback: drop chart.umd.min.js next to this file (see README). -->
+<script>window.Chart || document.write('<script src="chart.umd.min.js"><\/script>');</script>
+<style>
+  :root {
+    --bg: #000000;
+    --panel: #181818;
+    --panel-2: #1F1F1F;
+    --raised: #272727;
+    --line: #313131;
+    --text: #ededed;
+    --muted: #9b9b9b;
+    --faint: #5e5e5e;
+    --cyan: #22d3ee;
+    --violet: #a78bfa;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --red: #ef4444;
+    --magenta: #e879f9;
+    --sans: "Geist", system-ui, "Segoe UI", sans-serif;
+    --mono: "Geist Mono", ui-monospace, Menlo, Consolas, monospace;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* ---- Text styles (Tailwind scale steps) ---------------------------- */
+  .title-2   { font-size: 18px; line-height: 28px; font-weight: 500; }
+  .heading-5 { font-size: 24px; line-height: 32px; font-weight: 600; }
+  .body-4    { font-size: 14px; line-height: 20px; font-weight: 600; }
+  .body-6    { font-size: 14px; line-height: 20px; font-weight: 400; }
+  .button-md { font-size: 16px; line-height: 24px; font-weight: 600; }
+  .button-xsm{ font-size: 12px; line-height: 16px; font-weight: 600; }
+  .caption-3 { font-size: 12px; line-height: 16px; font-weight: 600; }
+  .caption-4 { font-size: 12px; line-height: 16px; font-weight: 500; }
+  .caption-5 { font-size: 12px; line-height: 16px; font-weight: 400; }
+  .mono  { font-family: var(--mono); }
+  .upper { text-transform: uppercase; letter-spacing: .06em; }
+  h1 { text-wrap: balance; }
+  p, span, div { text-wrap: pretty; }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: var(--sans); font-size: 14px; line-height: 20px; overflow: hidden; }
+  .app { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+
+  .skip { position: absolute; left: 16px; top: -48px; z-index: 10; padding: 8px 12px; border-radius: 8px;
+    background: var(--cyan); color: #000; text-decoration: none; transition: transform 300ms var(--ease); }
+  .skip:focus { transform: translateY(64px); outline: none; }
+
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--bg); }
+  header h1 { margin: 0; background: linear-gradient(90deg, #FFFFFF, #9B9B9B);
+    -webkit-background-clip: text; background-clip: text; color: transparent; }
+  header .sub { color: var(--muted); white-space: nowrap; }
+  .badge { padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .badge.os { color: #000; background: var(--cyan); border-color: var(--cyan); }
+  .badge.ok { color: var(--green); border-color: #14532d; }
+  .badge.bad { color: var(--red); border-color: #7f1d1d; }
+  .spacer { flex: 1; }
+
+  main { display: grid; grid-template-columns: 54fr 46fr; gap: 12px; padding: 12px; min-height: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; min-height: 0;
+    display: flex; flex-direction: column; overflow: hidden; }
+  .panel-title { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); color: var(--muted); }
+  .panel-title .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+  .panel-title .dot.violet { background: var(--violet); box-shadow: 0 0 8px var(--violet); }
+  .panel-title .dot.amber  { background: var(--amber);  box-shadow: 0 0 8px var(--amber); }
+  #radarInfo { margin-left: auto; text-transform: none; letter-spacing: 0; }
+  #radarWrap { position: relative; flex: 1; min-height: 0; }
+  #radar { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .right { display: grid; grid-template-rows: auto auto 1fr auto; gap: 12px; min-height: 0; }
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; min-width: 0; }
+  .kpi .label { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi .value { margin-top: 4px; white-space: nowrap; }
+  .kpi .value small { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted); margin-left: 4px; }
+  .kpi .sub { color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi.good .value { color: var(--green); }
+  .kpi.warn .value { color: var(--amber); }
+  .kpi.bad  .value { color: var(--red); }
+  .kpi.bad { border-color: #7f1d1d; box-shadow: 0 0 16px rgba(239,68,68,.25); }
+  .kpi.stress-on { border-color: var(--red); }
+  .kpi.stress-on .value { color: var(--red); animation: pulse 1000ms var(--ease) infinite alternate; }
+  @keyframes pulse { to { opacity: .5; } }
+
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stat { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; min-width: 0; }
+  .stat .label { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .value { margin-top: 2px; white-space: nowrap; }
+
+  /* loading skeleton until the first telemetry packet */
+  body.waiting .kpi .value, body.waiting .kpi .sub, body.waiting .stat .value {
+    color: transparent; background: var(--raised); border-radius: 4px; width: 72%;
+    animation: skeleton 1200ms var(--ease) infinite alternate; }
+  body.waiting .kpi .value small { color: transparent; }
+  body.waiting .kpi .sub { width: 48%; }
+  @keyframes skeleton { from { opacity: 1; } to { opacity: .45; } }
+
+  .chart-panel .chart-box { position: relative; flex: 1; min-height: 0; padding: 8px 12px; }
+  .chart-panel .btn { margin-left: auto; }
+  .chart-empty { padding: 24px; color: var(--amber); }
+
+  .log { padding: 8px 16px; height: 128px; overflow: hidden; }
+  .log div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 0; color: var(--muted); }
+  .log div b { color: var(--text); font-weight: 600; }
+  .log .t { color: var(--faint); margin-right: 8px; }
+  .log .reflex b { color: var(--red); }
+  .log .stress b { color: var(--amber); }
+  .log .cmd b { color: var(--cyan); }
+
+  footer { display: flex; gap: 12px; align-items: center; padding: 12px 16px 16px; border-top: 1px solid var(--line); background: var(--bg); }
+  .btn { font-family: var(--sans); padding: 8px 12px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
+    display: inline-flex; align-items: center; gap: 8px;
+    transition: transform 300ms var(--ease), background-color 300ms var(--ease), border-color 300ms var(--ease), opacity 300ms var(--ease); }
+  .btn:hover:not(:disabled) { background: var(--raised); }
+  .btn:active:not(:disabled) { transform: scale(0.98); }
+  .btn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .btn kbd { font-family: var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; }
+  .btn.spawn { border-color: #701a75; }
+  .btn.stress { border-color: #7c2d12; }
+  .btn.stress.on { border-color: var(--red); color: var(--red); background: var(--raised); }
+  .btn.reset { border-color: #164e63; }
+  .btn.small { padding: 4px 8px; border-radius: 6px; }
+  .hint { color: var(--muted); }
+
+  @media (max-width: 1800px) {
+    .kpi .value { font-size: 20px; line-height: 28px; }
+  }
+  @media (max-width: 1300px) {
+    .kpis { grid-template-columns: repeat(3, 1fr); }
+  }
+  @media (max-width: 900px) {
+    html, body { overflow: visible; height: auto; }
+    .app { height: auto; }
+    header { flex-wrap: wrap; gap: 8px; }
+    main { grid-template-columns: 1fr; }
+    #radarWrap { flex: none; aspect-ratio: 20 / 13; }
+    .kpis, .stats { grid-template-columns: repeat(2, 1fr); }
+    .chart-panel { height: 320px; }
+    footer { position: sticky; bottom: 0; z-index: 5; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 8px; }
+    footer .spacer, footer .hint, footer kbd { display: none; }
+    footer .btn { justify-content: center; text-align: center; padding: 8px; font-size: 12px; line-height: 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: opacity 300ms var(--ease) !important; }
+  }
+</style>
+</head>
+<body class="waiting">
+<a class="skip button-md" href="#metrics">Skip to metrics</a>
+<div class="app">
+  <header>
+    <h1 class="title-2">Deterministic Robot Collision &amp; Thruster Reflex Engine</h1>
+    <span class="sub caption-4">live telemetry</span>
+    <span class="badge os caption-3 mono" id="osBadge">QNX NEUTRINO RTOS</span>
+    <span class="badge caption-3 mono" id="schedBadge">SCHED_FIFO 60 · 1 kHz</span>
+    <div class="spacer"></div>
+    <span class="badge caption-3 mono" id="linkBadge">WS: connecting…</span>
+    <span class="badge caption-3 mono" id="qnxBadge">NODE: waiting</span>
+  </header>
+
+  <main>
+    <section class="panel radar-panel" aria-label="Physics radar">
+      <div class="panel-title caption-3 mono upper"><span class="dot"></span>Real time physics radar <span class="caption-5" id="radarInfo">—</span></div>
+      <div id="radarWrap"><canvas id="radar" role="img" aria-label="Top down view of the robot, obstacles and keep out zones"></canvas></div>
+    </section>
+
+    <section class="right" id="metrics" aria-label="Determinism metrics">
+      <div class="kpis">
+        <div class="kpi" id="kFreq"><div class="label caption-4">Control loop</div><div class="value heading-5 mono">—<small>Hz</small></div><div class="sub caption-5 mono">period —</div></div>
+        <div class="kpi" id="kJit"><div class="label caption-4">Max jitter</div><div class="value heading-5 mono">—<small>µs</small></div><div class="sub caption-5 mono">all time —</div></div>
+        <div class="kpi" id="kExec"><div class="label caption-4">Avg loop time</div><div class="value heading-5 mono">—<small>µs</small></div><div class="sub caption-5 mono">max —</div></div>
+        <div class="kpi" id="kMiss"><div class="label caption-4">Missed deadlines</div><div class="value heading-5 mono">—</div><div class="sub caption-5 mono">of — cycles</div></div>
+        <div class="kpi" id="kStress"><div class="label caption-4">CPU stress</div><div class="value heading-5 mono">IDLE</div><div class="sub caption-5 mono">— workers</div></div>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><div class="label caption-4 upper">Robot mode</div><div class="value body-4 mono" id="sMode">—</div></div>
+        <div class="stat"><div class="label caption-4 upper">Reflex triggers</div><div class="value body-4 mono" id="sReflex">—</div></div>
+        <div class="stat"><div class="label caption-4 upper">Reflex latency</div><div class="value body-4 mono" id="sReflexLat">—</div></div>
+        <div class="stat"><div class="label caption-4 upper">Collisions / KOZ</div><div class="value body-4 mono" id="sColl">—</div></div>
+        <div class="stat"><div class="label caption-4 upper">Min clearance</div><div class="value body-4 mono" id="sClr">—</div></div>
+        <div class="stat"><div class="label caption-4 upper">Cmd IPC RTT</div><div class="value body-4 mono" id="sIpc">—</div></div>
+      </div>
+
+      <div class="panel chart-panel">
+        <div class="panel-title caption-3 mono upper"><span class="dot violet"></span>
+          Loop execution time and wake up jitter vs 1000 µs deadline
+          <button class="btn small button-xsm" id="scaleBtn">Scale: deadline</button>
+        </div>
+        <div class="chart-box"><canvas id="chart" role="img" aria-label="Loop execution time and jitter over the last 15 seconds"></canvas></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title caption-3 mono upper"><span class="dot amber"></span>Event log</div>
+        <div class="log caption-5 mono" id="log" aria-live="polite"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <button class="btn spawn button-md" id="bSpawn" disabled>Spawn sudden obstacle <kbd class="caption-3">O</kbd></button>
+    <button class="btn stress button-md" id="bStress" disabled>Toggle 100% CPU stress <kbd class="caption-3">S</kbd></button>
+    <button class="btn reset button-md" id="bReset" disabled>Reset simulation <kbd class="caption-3">R</kbd></button>
+    <div class="spacer"></div>
+    <span class="hint caption-5 mono" id="footHint">Tier 1 SCHED_FIFO 60 · Tier 2 SCHED_FIFO 20 · Tier 3 prio 10</span>
+  </footer>
+</div>
+
+<script>
+"use strict";
+
+const MONO = '"Geist Mono", ui-monospace, Consolas, monospace';
+const SANS = '"Geist", system-ui, "Segoe UI", sans-serif';
+const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function setControls(on) { for (const id of ["bSpawn", "bStress", "bReset"]) document.getElementById(id).disabled = !on; }
+
+/* ------------------------------------------------------------------ */
+/* Connection                                                          */
+/* ------------------------------------------------------------------ */
+const params = new URLSearchParams(location.search);
+const WS_URL = params.get("ws") || `ws://${location.hostname || "localhost"}:8765`;
+let ws = null;
+
+const S = {
+  pkt: null,          // latest telemetry
+  rxAt: 0,            // performance.now() of latest packet
+  trail: [],
+  lastReflex: null,
+  lastStress: null,
+  lastMissed: null,
+  lastSpawned: null,
+  lastIpcCount: null,
+  reflexFlashUntil: 0,
+  execWin: [],        // [{avg, n}] last 1 s of windows
+};
+
+function connect() {
+  ws = new WebSocket(WS_URL);
+  ws.onopen = () => { setBadge("linkBadge", "WS: connected", "ok"); setControls(true); };
+  ws.onclose = () => { setBadge("linkBadge", "WS: reconnecting…", "bad"); setControls(false); setTimeout(connect, 1000); };
+  ws.onerror = () => ws.close();
+  ws.onmessage = (ev) => {
+    let d;
+    try { d = JSON.parse(ev.data); } catch { return; }
+    if (d.type === "bridge") onBridge(d);
+    else if (d.type === "ack") { if (!d.ok) log("cmd", `${d.cmd}`, "not delivered (no QNX address yet)"); }
+    else if (d.v === 1) onTelemetry(d);
+  };
+}
+
+function send(cmd) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ cmd }));
+    log("cmd", cmd, "sent → QNX :5006");
+  } else {
+    log("cmd", cmd, "not sent: WebSocket disconnected");
+  }
+}
+
+function setBadge(id, text, cls) {
+  const el = document.getElementById(id);
+  el.textContent = text;
+  el.className = "badge" + (cls ? " " + cls : "");
+}
+
+function onBridge(b) {
+  if (b.age_ms === null || b.age_ms > 1500) {
+    setBadge("qnxBadge", b.qnx ? `NODE: ${b.qnx} · stale` : "NODE: waiting for telemetry", "bad");
+  } else {
+    setBadge("qnxBadge", `NODE: ${b.qnx} · ${b.rate} pkt/s`, "ok");
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Event log                                                           */
+/* ------------------------------------------------------------------ */
+const logEl = document.getElementById("log");
+function log(kind, title, detail) {
+  const row = document.createElement("div");
+  row.className = kind;
+  const t = new Date().toLocaleTimeString([], { hour12: false });
+  row.innerHTML = `<span class="t">${t}</span><b></b> <span></span>`;
+  row.querySelector("b").textContent = title;
+  row.querySelector("span:last-child").textContent = detail || "";
+  logEl.prepend(row);
+  while (logEl.children.length > 8) logEl.lastChild.remove();
+}
+
+/* ------------------------------------------------------------------ */
+/* Chart                                                               */
+/* ------------------------------------------------------------------ */
+const HISTORY = 375;           // 15 s @ 25 Hz
+const stressFlags = [];
+
+const stressShade = {
+  id: "stressShade",
+  beforeDatasetsDraw(chart) {
+    const { ctx, chartArea: a, scales: { x } } = chart;
+    if (!a) return;
+    ctx.save();
+    let start = -1;
+    const n = stressFlags.length;
+    const flush = (i0, i1) => {
+      const x0 = x.getPixelForValue(i0), x1 = x.getPixelForValue(i1);
+      ctx.fillStyle = "rgba(239,68,68,0.12)";
+      ctx.fillRect(x0, a.top, Math.max(1, x1 - x0), a.bottom - a.top);
+      if (x1 - x0 > 110) {
+        ctx.fillStyle = "rgba(239,68,68,0.9)";
+        ctx.font = `600 12px ${MONO}`;
+        ctx.fillText("100% CPU STRESS", x0 + 6, a.top + 14);
+      }
+    };
+    for (let i = 0; i < n; i++) {
+      if (stressFlags[i] && start < 0) start = i;
+      if (!stressFlags[i] && start >= 0) { flush(start, i); start = -1; }
+    }
+    if (start >= 0) flush(start, n - 1);
+    ctx.restore();
+  },
+};
+
+const chart = (typeof Chart === "undefined") ? null : new Chart(document.getElementById("chart"), {
+  type: "line",
+  data: {
+    labels: [],
+    datasets: [
+      { label: "Loop exec time · max per 40 ms (µs)", data: [], borderColor: "#22d3ee",
+        backgroundColor: "rgba(34,211,238,.08)", fill: true, borderWidth: 1.6, pointRadius: 0, tension: 0 },
+      { label: "Wake up jitter · max per 40 ms (µs)", data: [], borderColor: "#a78bfa",
+        borderWidth: 1.6, pointRadius: 0, tension: 0 },
+      { label: "Deadline 1000 µs", data: [], borderColor: "#ef4444", borderDash: [7, 5],
+        borderWidth: 1.6, pointRadius: 0 },
+    ],
+  },
+  options: {
+    animation: false,
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: "index", intersect: false },
+    scales: {
+      x: { display: false },
+      y: { type: "linear", min: 0, max: 1100,
+           grid: { color: "rgba(148,163,184,.08)" },
+           ticks: { color: "#9b9b9b", font: { family: MONO, size: 12 } },
+           title: { display: true, text: "µs", color: "#9b9b9b" } },
+    },
+    plugins: {
+      legend: { labels: { color: "#ededed", boxWidth: 12, font: { family: SANS, size: 12 } } },
+      tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.parsed.y.toFixed(2)}` } },
+    },
+  },
+  plugins: [stressShade],
+});
+if (!chart) {
+  document.querySelector(".chart-box").innerHTML =
+    '<div class="chart-empty caption-4 mono">' +
+    'Chart.js did not load. For offline use, put chart.umd.min.js next to index.html.</div>';
+}
+
+const SCALE_MODES = ["deadline", "zoom", "log"];
+let scaleMode = 0;
+function applyScale() {
+  if (!chart) return;
+  const y = chart.options.scales.y;
+  const m = SCALE_MODES[scaleMode];
+  if (m === "deadline") { y.type = "linear"; y.min = 0; y.max = 1100; }
+  else if (m === "zoom") { y.type = "linear"; y.min = 0; y.max = undefined; }
+  else { y.type = "logarithmic"; y.min = 0.5; y.max = 2000; }
+  chart.data.datasets[2].hidden = (m === "zoom");
+  document.getElementById("scaleBtn").textContent = "Scale: " + m;
+  chart.update("none");
+}
+document.getElementById("scaleBtn").onclick = () => { scaleMode = (scaleMode + 1) % SCALE_MODES.length; applyScale(); };
+
+function pushChart(p) {
+  if (!chart) return;
+  const L = chart.data.labels;
+  const [dExec, dJit, dDl] = chart.data.datasets;
+  L.push(p.seq);
+  dExec.data.push(Math.max(p.m.exec_max, 0.01));
+  dJit.data.push(Math.max(p.m.jit_max, 0.01));
+  dDl.data.push(1000);
+  stressFlags.push(!!p.stress.on);
+  while (L.length > HISTORY) {
+    L.shift(); dExec.data.shift(); dJit.data.shift(); dDl.data.shift(); stressFlags.shift();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* KPI updates                                                         */
+/* ------------------------------------------------------------------ */
+function setKpi(id, value, unit, sub, cls) {
+  const el = document.getElementById(id);
+  el.querySelector(".value").innerHTML = unit ? `${value}<small>${unit}</small>` : value;
+  el.querySelector(".sub").textContent = sub;
+  el.className = "kpi" + (cls ? " " + cls : "");
+}
+const fmt = (v, d = 1) => (v === undefined || v === null || isNaN(v)) ? "—" : Number(v).toFixed(d);
+const fmtInt = (v) => Number(v).toLocaleString("en-US");
+const MODE_COLORS = ["#22c55e", "#f59e0b", "#ef4444"];
+
+function onTelemetry(p) {
+  const now = performance.now();
+  S.pkt = p;
+  document.body.classList.remove("waiting");
+  S.rxAt = now;
+  const m = p.m;
+
+  // Rolling 1 s weighted average of loop execution time
+  S.execWin.push({ avg: m.exec_avg, n: m.n });
+  if (S.execWin.length > 25) S.execWin.shift();
+  const tot = S.execWin.reduce((a, w) => a + w.n, 0);
+  const avg1s = tot ? S.execWin.reduce((a, w) => a + w.avg * w.n, 0) / tot : 0;
+
+  const isQnx = /QNX/i.test(p.os);
+  document.getElementById("osBadge").textContent = isQnx ? "QNX NEUTRINO RTOS" : p.os.toUpperCase();
+  document.getElementById("schedBadge").textContent =
+    `${m.rt ? "SCHED_FIFO" : "NON RT"} ${m.prio} · ${(1e6 / m.period_us).toFixed(1)} Hz`;
+  document.getElementById("schedBadge").className = "badge " + (m.rt ? "ok" : "bad");
+
+  setKpi("kFreq", fmt(m.hz, 1), "Hz", `period ${fmt(m.period_us, 2)} µs · tick ${fmt(m.tick_us, 1)} µs`,
+         Math.abs(m.hz - 1e6 / m.period_us) < 20 ? "good" : "warn");
+  setKpi("kJit", fmt(m.jit_max, 1), "µs", `all time max ${fmt(m.jit_max_all, 1)} µs`,
+         m.jit_max < 50 ? "good" : m.jit_max < 250 ? "warn" : "bad");
+  setKpi("kExec", fmt(avg1s, 2), "µs", `max ${fmt(m.exec_max_all, 1)} µs · budget 1000`,
+         m.exec_max_all < 250 ? "good" : m.exec_max_all < 1000 ? "warn" : "bad");
+  setKpi("kMiss", fmtInt(m.missed), "", `of ${fmtInt(m.cycles)} cycles`, m.missed === 0 ? "good" : "bad");
+  const st = p.stress;
+  setKpi("kStress", st.on ? "100%" : "IDLE", st.on ? "LOAD" : "",
+         `${st.workers} workers · ${fmt(st.gflops, 2)} GFLOP/s`, st.on ? "stress-on" : "");
+
+  const bS = document.getElementById("bStress");
+  bS.classList.toggle("on", !!st.on);
+
+  const modeEl = document.getElementById("sMode");
+  modeEl.textContent = p.r.mode_s;
+  modeEl.style.color = MODE_COLORS[p.r.mode] || "";
+  document.getElementById("sReflex").textContent = fmtInt(m.reflex);
+  document.getElementById("sReflexLat").textContent = m.reflex ? `${fmt(m.reflex_lat, 1)} µs` : "—";
+  const cEl = document.getElementById("sColl");
+  cEl.textContent = `${m.collisions} / ${m.koz_viol}`;
+  cEl.style.color = (m.collisions || m.koz_viol) ? "var(--amber)" : "var(--green)";
+  document.getElementById("sClr").textContent = `${fmt(m.min_clr, 2)} m`;
+  document.getElementById("sIpc").textContent = p.ipc.count ? `${fmt(p.ipc.rtt_us, 1)} µs` : "—";
+  document.getElementById("footHint").textContent =
+    `IPC: ${p.ipc.mode} · Tier 1 ${m.rt ? "SCHED_FIFO" : "non RT"} ${m.prio} · Tier 2 ${m.tele_rt ? "SCHED_FIFO" : "non RT"} ${p.cfg.prio[1]} · Tier 3 prio ${p.cfg.prio[2]}`;
+
+  // Events
+  if (S.lastReflex !== null && m.reflex > S.lastReflex) {
+    S.reflexFlashUntil = now + 450;
+    log("reflex", `REFLEX #${m.reflex}`, `evasive thrust latched ${fmt(m.reflex_lat, 1)} µs after timer release`);
+  }
+  if (S.lastStress !== null && st.on !== S.lastStress) {
+    log("stress", st.on ? "STRESS ON" : "STRESS OFF",
+        st.on ? `${st.workers} workers saturating all cores` : "background load stopped");
+  }
+  if (S.lastMissed !== null && m.missed > S.lastMissed) {
+    log("reflex", "DEADLINE MISS", `+${m.missed - S.lastMissed} (total ${m.missed})`);
+  }
+  if (S.lastIpcCount !== null && p.ipc.count > S.lastIpcCount && p.ipc.last !== "TOGGLE_STRESS") {
+    log("cmd", p.ipc.last, `delivered via ${p.ipc.mode} · round-trip ${fmt(p.ipc.rtt_us, 1)} µs`);
+  }
+  if (S.lastReflex !== null && m.cycles < 50) S.trail = [];
+  S.lastReflex = m.reflex;
+  S.lastStress = st.on;
+  S.lastMissed = m.missed;
+  S.lastIpcCount = p.ipc.count;
+
+  S.trail.push([p.r.x, p.r.y]);
+  if (S.trail.length > 160) S.trail.shift();
+
+  document.getElementById("radarInfo").textContent =
+    `t=${fmt(p.t, 1)} s · |v|=${fmt(Math.hypot(p.r.vx, p.r.vy), 2)} m/s · IMU ${fmt(p.r.ax, 1)},${fmt(p.r.ay, 1)} m/s²`;
+
+  pushChart(p);
+  if (chart) chart.update("none");
+}
+
+/* ------------------------------------------------------------------ */
+/* Radar (60 FPS canvas, dead-reckoned between 25 Hz packets)          */
+/* ------------------------------------------------------------------ */
+const cv = document.getElementById("radar");
+const g = cv.getContext("2d");
+
+function draw(now) {
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+
+  const p = S.pkt;
+  const [WW, WH] = p ? p.world : [20, 12];
+  const M = 22;
+  const sc = Math.min((W - 2 * M) / WW, (H - 2 * M) / WH);
+  const ox = (W - WW * sc) / 2, oy = (H - WH * sc) / 2;
+  const X = (x) => ox + x * sc;
+  const Y = (y) => oy + (WH - y) * sc;
+
+  // arena + grid
+  g.fillStyle = "#000000";
+  g.fillRect(X(0), Y(WH), WW * sc, WH * sc);
+  g.strokeStyle = "rgba(34,211,238,.06)";
+  g.lineWidth = 1;
+  g.beginPath();
+  for (let x = 0; x <= WW; x++) { g.moveTo(X(x), Y(0)); g.lineTo(X(x), Y(WH)); }
+  for (let y = 0; y <= WH; y++) { g.moveTo(X(0), Y(y)); g.lineTo(X(WW), Y(y)); }
+  g.stroke();
+  g.strokeStyle = "rgba(34,211,238,.45)";
+  g.lineWidth = 1.5;
+  g.strokeRect(X(0), Y(WH), WW * sc, WH * sc);
+
+  if (!p) {
+    g.fillStyle = "#9b9b9b";
+    g.font = `500 14px ${MONO}`;
+    g.textAlign = "center";
+    g.fillText("Waiting for QNX telemetry on UDP :5005", W / 2, H / 2 - 12);
+    g.fillStyle = "#5e5e5e"; g.font = `400 12px ${MONO}`;
+    g.fillText("Start reflex_engine with -H <this host IP>, then run server.py", W / 2, H / 2 + 12);
+    g.textAlign = "left";
+    requestAnimationFrame(draw);
+    return;
+  }
+
+  const dt = Math.min((now - S.rxAt) / 1000, 0.08);
+  const r = p.r;
+  const rx = r.x + r.vx * dt, ry = r.y + r.vy * dt;
+  const RR = p.cfg.rr;
+  const reflex = r.mode === 2 || now < S.reflexFlashUntil;
+
+  // Keep-Out Zones
+  for (const [kx, ky, kr] of p.koz) {
+    g.save();
+    g.beginPath(); g.arc(X(kx), Y(ky), kr * sc, 0, Math.PI * 2);
+    g.fillStyle = "rgba(239,68,68,.10)"; g.fill();
+    g.clip();
+    g.strokeStyle = "rgba(239,68,68,.22)"; g.lineWidth = 1;
+    g.beginPath();
+    for (let d = -kr * 2; d <= kr * 2; d += 0.35) {
+      g.moveTo(X(kx + d - kr), Y(ky - kr)); g.lineTo(X(kx + d + kr), Y(ky + kr));
+    }
+    g.stroke();
+    g.restore();
+    g.beginPath(); g.arc(X(kx), Y(ky), kr * sc, 0, Math.PI * 2);
+    g.setLineDash([6, 5]); g.strokeStyle = "rgba(239,68,68,.85)"; g.lineWidth = 1.6; g.stroke(); g.setLineDash([]);
+    g.fillStyle = "rgba(239,68,68,.9)";
+    g.font = `600 12px ${MONO}`;
+    g.textAlign = "center"; g.fillText("KOZ", X(kx), Y(ky) + 4); g.textAlign = "left";
+  }
+
+  // LiDAR
+  const N = p.lidar.length;
+  g.beginPath();
+  for (let i = 0; i < N; i++) {
+    const a = (2 * Math.PI * i) / N;
+    const px = rx + Math.cos(a) * p.lidar[i], py = ry + Math.sin(a) * p.lidar[i];
+    i ? g.lineTo(X(px), Y(py)) : g.moveTo(X(px), Y(py));
+  }
+  g.closePath();
+  g.fillStyle = "rgba(34,211,238,.06)"; g.fill();
+  g.strokeStyle = "rgba(34,211,238,.25)"; g.lineWidth = 1; g.stroke();
+  for (let i = 0; i < N; i++) {
+    const d = p.lidar[i];
+    if (d >= p.cfg.lr - 0.01) continue;
+    const a = (2 * Math.PI * i) / N;
+    g.fillStyle = d < 1.5 ? "rgba(239,68,68,.9)" : "rgba(34,211,238,.8)";
+    g.fillRect(X(rx + Math.cos(a) * d) - 1.5, Y(ry + Math.sin(a) * d) - 1.5, 3, 3);
+  }
+
+  // Goal waypoint
+  g.save();
+  g.translate(X(r.gx), Y(r.gy)); g.rotate(Math.PI / 4);
+  g.strokeStyle = "rgba(34,197,94,.9)"; g.lineWidth = 1.6;
+  g.strokeRect(-7, -7, 14, 14);
+  g.restore();
+  g.fillStyle = "rgba(34,197,94,.8)"; g.font = `600 12px ${MONO}`;
+  g.fillText(`WP${r.wp}`, X(r.gx) + 11, Y(r.gy) - 9);
+
+  // Trail
+  if (S.trail.length > 1) {
+    for (let i = 1; i < S.trail.length; i++) {
+      const [x0, y0] = S.trail[i - 1], [x1, y1] = S.trail[i];
+      g.strokeStyle = `rgba(34,211,238,${(i / S.trail.length) * 0.5})`;
+      g.lineWidth = 2;
+      g.beginPath(); g.moveTo(X(x0), Y(y0)); g.lineTo(X(x1), Y(y1)); g.stroke();
+    }
+  }
+
+  // Obstacles
+  for (const [x, y, orad, vx, vy, kind] of p.obs) {
+    const ex = x + vx * dt, ey = y + vy * dt;
+    const spawned = kind === 1;
+    const col = spawned ? "232,121,249" : "245,158,11";
+    if (spawned) {
+      const grd = g.createLinearGradient(X(ex), Y(ey), X(ex - vx * 0.6), Y(ey - vy * 0.6));
+      grd.addColorStop(0, `rgba(${col},.55)`); grd.addColorStop(1, `rgba(${col},0)`);
+      g.strokeStyle = grd; g.lineWidth = orad * sc * 1.4; g.lineCap = "round";
+      g.beginPath(); g.moveTo(X(ex), Y(ey)); g.lineTo(X(ex - vx * 0.6), Y(ey - vy * 0.6)); g.stroke();
+      g.lineCap = "butt";
+    }
+    g.beginPath(); g.arc(X(ex), Y(ey), orad * sc, 0, Math.PI * 2);
+    g.fillStyle = `rgba(${col},.85)`;
+    g.shadowColor = `rgba(${col},.9)`; g.shadowBlur = spawned ? 22 : 10;
+    g.fill(); g.shadowBlur = 0;
+    g.strokeStyle = `rgba(255,255,255,.35)`; g.lineWidth = 1; g.stroke();
+  }
+
+  // Reflex aura
+  if (reflex) {
+    const pulse = REDUCED ? 1 : 0.5 + 0.5 * Math.sin(now / 45);
+    const rad = (RR + 1.2) * sc;
+    const grd = g.createRadialGradient(X(rx), Y(ry), RR * sc, X(rx), Y(ry), rad);
+    grd.addColorStop(0, `rgba(239,68,68,${0.45 + 0.25 * pulse})`);
+    grd.addColorStop(1, "rgba(239,68,68,0)");
+    g.fillStyle = grd;
+    g.beginPath(); g.arc(X(rx), Y(ry), rad, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = `rgba(239,68,68,${0.6 + 0.4 * pulse})`; g.lineWidth = 2.5;
+    g.beginPath(); g.arc(X(rx), Y(ry), (RR + 0.35 + 0.15 * pulse) * sc, 0, Math.PI * 2); g.stroke();
+  }
+
+  // Safety ring
+  g.beginPath(); g.arc(X(rx), Y(ry), (RR + p.cfg.safe) * sc, 0, Math.PI * 2);
+  g.setLineDash([4, 5]); g.strokeStyle = reflex ? "rgba(239,68,68,.7)" : "rgba(148,163,184,.3)";
+  g.lineWidth = 1; g.stroke(); g.setLineDash([]);
+
+  // Thruster flames: thr = [+X, -X, +Y, -Y]; exhaust is opposite to force
+  const EXH = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+  for (let k = 0; k < 4; k++) {
+    const t = p.thr[k];
+    if (t < 0.02) continue;
+    const [dx, dy] = EXH[k];
+    const flick = REDUCED ? 1 : 0.85 + 0.3 * Math.random();
+    const len = RR * sc * (0.5 + 2.4 * t * flick);
+    const bx = X(rx + dx * RR), by = Y(ry + dy * RR);
+    const tx = bx + dx * len, ty = by - dy * len;
+    const wdt = RR * sc * 0.45;
+    const nx = -dy, ny = -dx;      // screen-space normal
+    const grd = g.createLinearGradient(bx, by, tx, ty);
+    grd.addColorStop(0, "rgba(255,255,255,.95)");
+    grd.addColorStop(0.25, reflex ? "rgba(255,90,90,.95)" : "rgba(255,190,80,.95)");
+    grd.addColorStop(1, "rgba(255,80,20,0)");
+    g.fillStyle = grd;
+    g.beginPath();
+    g.moveTo(bx + nx * wdt, by + ny * wdt);
+    g.lineTo(tx, ty);
+    g.lineTo(bx - nx * wdt, by - ny * wdt);
+    g.closePath(); g.fill();
+  }
+
+  // Robot body
+  g.beginPath(); g.arc(X(rx), Y(ry), RR * sc, 0, Math.PI * 2);
+  const body = g.createRadialGradient(X(rx) - RR * sc * 0.3, Y(ry) - RR * sc * 0.3, 2, X(rx), Y(ry), RR * sc);
+  body.addColorStop(0, "#e0f7ff"); body.addColorStop(1, reflex ? "#b91c1c" : "#0e7490");
+  g.fillStyle = body;
+  g.shadowColor = reflex ? "rgba(239,68,68,.9)" : "rgba(34,211,238,.8)"; g.shadowBlur = 18;
+  g.fill(); g.shadowBlur = 0;
+  g.strokeStyle = "rgba(255,255,255,.7)"; g.lineWidth = 1.5; g.stroke();
+  // nozzles
+  g.fillStyle = "#94a3b8";
+  for (const [dx, dy] of EXH) {
+    g.fillRect(X(rx + dx * RR) - 3, Y(ry + dy * RR) - 3, 6, 6);
+  }
+
+  // Velocity vector (0.8 s look-ahead)
+  const vx2 = rx + r.vx * 0.8, vy2 = ry + r.vy * 0.8;
+  if (Math.hypot(r.vx, r.vy) > 0.05) {
+    g.strokeStyle = "#f8fafc"; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(X(rx), Y(ry)); g.lineTo(X(vx2), Y(vy2)); g.stroke();
+    const ang = Math.atan2(Y(vy2) - Y(ry), X(vx2) - X(rx));
+    g.beginPath();
+    g.moveTo(X(vx2), Y(vy2));
+    g.lineTo(X(vx2) - 9 * Math.cos(ang - 0.4), Y(vy2) - 9 * Math.sin(ang - 0.4));
+    g.lineTo(X(vx2) - 9 * Math.cos(ang + 0.4), Y(vy2) - 9 * Math.sin(ang + 0.4));
+    g.closePath(); g.fillStyle = "#f8fafc"; g.fill();
+  }
+
+  // HUD
+  const modeTxt = ["NAV", "AVOID", "REFLEX"][r.mode] || "?";
+  const modeCol = MODE_COLORS[r.mode] || "#fff";
+  g.font = `600 12px ${MONO}`;
+  const tw = g.measureText("● " + modeTxt).width;
+  g.font = `500 12px ${MONO}`;
+  const lw = g.measureText("MODE").width;
+  g.fillStyle = "rgba(0,0,0,.75)"; g.fillRect(X(0) + 8, Y(WH) + 8, tw + lw + 32, 28);
+  g.font = `600 12px ${MONO}`;
+  g.fillStyle = modeCol; g.fillText("● " + modeTxt, X(0) + 16, Y(WH) + 26);
+  g.fillStyle = "#9b9b9b"; g.font = `500 12px ${MONO}`;
+  g.fillText("MODE", X(0) + 24 + tw, Y(WH) + 26);
+
+  const legend = [["#22d3ee", "robot / LiDAR"], ["#f59e0b", "obstacle"], ["#e879f9", "sudden obstacle"], ["#ef4444", "keep out zone"]];
+  let lx = X(WW) - 10;
+  g.font = `500 12px ${MONO}`;
+  const legendW = legend.reduce((a, [, t]) => a + g.measureText(t).width + 22, 0);
+  if (legendW < WW * sc - 24) for (let i = legend.length - 1; i >= 0; i--) {
+    const [c, t] = legend[i];
+    const w = g.measureText(t).width;
+    lx -= w + 22;
+    g.fillStyle = c; g.fillRect(lx, Y(0) - 22, 9, 9);
+    g.fillStyle = "#94a3b8"; g.fillText(t, lx + 13, Y(0) - 14);
+  }
+
+  if (reflex) {
+    g.fillStyle = REDUCED ? "rgba(239,68,68,1)" : `rgba(239,68,68,${0.55 + 0.45 * Math.sin(now / 60)})`;
+    g.font = `600 16px ${MONO}`;
+    g.textAlign = "center";
+    g.fillText("EMERGENCY REFLEX · EVASIVE THRUST", W / 2, Y(WH) + 30);
+    g.textAlign = "left";
+  }
+
+  requestAnimationFrame(draw);
+}
+
+/* ------------------------------------------------------------------ */
+/* Controls                                                            */
+/* ------------------------------------------------------------------ */
+document.getElementById("bSpawn").onclick = () => send("SPAWN_OBSTACLE");
+document.getElementById("bStress").onclick = () => send("TOGGLE_STRESS");
+document.getElementById("bReset").onclick = () => {
+  send("RESET_SIM");
+  S.trail = [];
+  stressFlags.length = 0;
+  if (chart) {
+    chart.data.labels.length = 0;
+    chart.data.datasets.forEach((d) => (d.data.length = 0));
+    chart.update("none");
+  }
+};
+window.addEventListener("keydown", (e) => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "o") document.getElementById("bSpawn").click();
+  else if (k === "s") document.getElementById("bStress").click();
+  else if (k === "r") document.getElementById("bReset").click();
+});
+
+log("cmd", "DASHBOARD", `connecting to ${WS_URL}`);
+connect();
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
