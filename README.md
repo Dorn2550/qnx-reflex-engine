@@ -266,6 +266,7 @@ Every number you say must be one that is on screen in that recording. The table 
 | **2:30–2:45** | Browser on the GitHub repo: README, LICENSE, the MIT badge in About, CODELAB.md. Then `03_closing.png`. | "Source, build steps, an MIT license and a step by step codelab are on GitHub." |
 
 Words to avoid unless the recording proves them: "zero missed", "under 10 microseconds", "never collides". If the VM misses deadlines under load (QEMU can, when the host is busy), give it two or more vCPUs with KVM or WHPX, close heavy host programs, and record again. Or say what happened.
+Video Link : https://youtu.be/BJlus76s00Q
 
 ---
 ## 8. Troubleshooting
