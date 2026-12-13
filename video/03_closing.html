@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Closing card</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="cards.css">
+<style>
+  .main { margin-top: 160px; display: flex; flex-direction: column; gap: 48px; }
+  .repo { display: flex; flex-direction: column; gap: 16px; }
+  .url { font-family: var(--mono); font-size: 48px; line-height: 1; font-weight: 500; color: var(--cyan); }
+  .label { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="caption-1 eyebrow">QNX 8.0 · Robotics &amp; Medical</div>
+  <div class="main">
+    <h1 class="heading-1">Deterministic by design</h1>
+    <div class="chips caption-1 mono">
+      <span class="chip">ChannelCreate</span>
+      <span class="chip">timer_create · SIGEV_PULSE</span>
+      <span class="chip">MsgReceive · MsgSend · MsgReply</span>
+      <span class="chip">SCHED_FIFO</span>
+      <span class="chip">ClockCycles</span>
+      <span class="chip">ClockPeriod</span>
+    </div>
+    <div class="repo">
+      <span class="label body-3">Source, build steps and codelab</span>
+      <span class="url">github.com/Dorn2550/qnx-reflex-engine</span>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <div class="foot caption-1 mono"><span>README.md · CODELAB.md · LICENSE (MIT)</span><span>QNX SDP 8.0 · QEMU x86_64 · qcc</span></div>
+</div>
+</body>
+</html>

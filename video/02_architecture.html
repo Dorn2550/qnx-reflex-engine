@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Architecture card</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="cards.css">
+<style>
+  .card { padding: 80px 96px; }
+  .head { display: flex; flex-direction: column; gap: 16px; margin-bottom: 48px; }
+  .grid { display: grid; grid-template-columns: 1fr 480px; gap: 48px; align-items: center; flex: 1; min-height: 0; }
+  .stack { display: flex; flex-direction: column; }
+  .os { border: 1px solid var(--line); border-radius: 24px; padding: 24px; display: flex; flex-direction: column; background: #131209; }
+  .os-label { color: var(--muted); margin-bottom: 16px; }
+  .tier { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); padding: 16px 24px;
+    display: grid; grid-template-columns: 360px 1fr; gap: 24px; align-items: center; }
+  .tier .name { display: flex; flex-direction: column; gap: 4px; }
+  .tier .sched { color: var(--muted); }
+  .tier ul { margin: 0; padding: 0; list-style: none; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+  .tier ul b { color: var(--text); font-weight: 500; }
+  .t1 { border-color: var(--cyan); }
+  .t3 { border-color: #7f1d1d; }
+  .link { display: flex; justify-content: center; gap: 64px; padding: 12px 0; color: var(--muted); }
+  .link span::before { margin-right: 8px; }
+  .up::before { content: "▲"; color: var(--violet); }
+  .down::before { content: "▼"; color: var(--cyan); }
+  .host { border: 1px solid var(--line); border-radius: 24px; background: var(--panel); padding: 24px;
+    display: flex; flex-direction: column; gap: 16px; align-self: center; }
+  .host ul { margin: 0; padding: 0; list-style: none; color: var(--muted); display: flex; flex-direction: column; gap: 8px; }
+  .udp { color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="head">
+    <div class="caption-1 eyebrow">Architecture</div>
+    <h2 class="heading-2">Three priority tiers in one QNX process</h2>
+  </div>
+  <div class="grid">
+    <div class="os">
+      <div class="os-label caption-1 mono">QNX 8.0 · QEMU x86_64 · reflex_engine</div>
+      <div class="stack">
+        <div class="tier t1">
+          <div class="name"><span class="title-2"><span class="dot" style="background:var(--cyan)"></span>Tier 1 · rt-control</span><span class="sched caption-1 mono">SCHED_FIFO 60 · 1 kHz</span></div>
+          <ul class="caption-1 mono">
+            <li><b>timer_create</b> + <b>SIGEV_PULSE</b> → <b>MsgReceive</b></li>
+            <li>36 beam LiDAR → potential field → reflex → thrust</li>
+            <li><b>ClockCycles</b>: jitter, loop time, missed deadlines</li>
+          </ul>
+        </div>
+        <div class="link caption-1 mono">
+          <span class="up">MsgSend / MsgReply · fixed priority channel</span>
+          <span class="down">wait free triple buffer + ring</span>
+        </div>
+        <div class="tier">
+          <div class="name"><span class="title-2"><span class="dot" style="background:var(--violet)"></span>Tier 2 · telemetry</span><span class="sched caption-1 mono">SCHED_FIFO 20 · 25 Hz</span></div>
+          <ul class="caption-1 mono">
+            <li>JSON over UDP <b>:5005</b> to the dashboard</li>
+            <li>commands from UDP <b>:5006</b> → <b>MsgSend</b> to Tier 1</li>
+          </ul>
+        </div>
+        <div style="height:24px"></div>
+        <div class="tier t3">
+          <div class="name"><span class="title-2"><span class="dot" style="background:var(--red)"></span>Tier 3 · stress</span><span class="sched caption-1 mono">SCHED_OTHER 10 · one per core</span></div>
+          <ul class="caption-1 mono">
+            <li>48×48 floating point matrix multiply</li>
+            <li>switched on and off from the dashboard</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="stack" style="justify-content:center; gap:16px">
+      <div class="udp caption-1 mono">◀ UDP 5005 · UDP 5006 ▶</div>
+      <div class="host">
+        <span class="title-2">Host dashboard</span>
+        <ul class="caption-1 mono">
+          <li>server.py: UDP ⇄ WebSocket</li>
+          <li>live radar at 60 FPS</li>
+          <li>loop time and jitter vs 1 ms</li>
+          <li>spawn obstacle · CPU stress · reset</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

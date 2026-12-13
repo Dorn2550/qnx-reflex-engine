@@ -1,0 +1,33 @@
+/* 1920x1080 video cards. Render: see video/render.ps1 */
+:root {
+  --bg: #000000; --panel: #181818; --panel-2: #1F1F1F; --line: #313131;
+  --text: #ededed; --muted: #9b9b9b; --faint: #5e5e5e;
+  --cyan: #22d3ee; --violet: #a78bfa; --red: #ef4444; --amber: #f59e0b; --green: #22c55e;
+  --sans: "Geist", system-ui, "Segoe UI", sans-serif;
+  --mono: "Geist Mono", ui-monospace, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--sans); }
+.card { width: 1920px; height: 1080px; padding: 96px; display: flex; flex-direction: column; }
+h1, h2 { margin: 0; text-wrap: balance; background: linear-gradient(90deg, #FFFFFF, #9B9B9B);
+  -webkit-background-clip: text; background-clip: text; color: transparent; }
+p { margin: 0; text-wrap: pretty; }
+.mono { font-family: var(--mono); }
+
+/* text styles (Tailwind steps) */
+.heading-1 { font-size: 72px; line-height: 1; font-weight: 600; letter-spacing: -0.02em; }
+.heading-2 { font-size: 48px; line-height: 1; font-weight: 600; letter-spacing: -0.01em; }
+.heading-6 { font-size: 20px; line-height: 28px; font-weight: 600; }
+.title-1   { font-size: 30px; line-height: 36px; font-weight: 500; }
+.title-2   { font-size: 24px; line-height: 32px; font-weight: 500; }
+.body-3    { font-size: 20px; line-height: 28px; font-weight: 400; }
+.caption-1 { font-size: 18px; line-height: 28px; font-weight: 500; }
+
+.eyebrow { color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.sub { color: var(--muted); max-width: 1280px; }
+.chips { display: flex; flex-wrap: wrap; gap: 12px; }
+.chip { padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.chip.accent { background: var(--cyan); border-color: var(--cyan); color: #000; }
+.spacer { flex: 1; }
+.foot { display: flex; justify-content: space-between; align-items: flex-end; color: var(--faint); }
+.dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 12px; vertical-align: middle; }

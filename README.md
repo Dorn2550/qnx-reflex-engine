@@ -46,6 +46,7 @@ qnx-reflex-engine/
 ├── codelab/
 │   ├── step1_pulse_tick.c       # 1 kHz timer pulse loop + jitter measurement
 │   └── step2_msgsend.c          # MsgSend/MsgReceive/MsgReply round-trip timing
+├── video/                       # 1920x1080 title, architecture and closing cards (+ render.ps1)
 ├── qnx_node/
 │   ├── Makefile                 # make qnx (qcc)  |  make host (gcc)
 │   ├── run_wsl.sh               # WSL helper: build + run against the Windows host
@@ -245,24 +246,26 @@ echo -n RESET_SIM      | nc -u -w0 127.0.0.1 5006
 
 ---
 
-## 7. Demo video script (2:40, under the 3-minute limit)
+## 7. Demo video script (target 2:40, hard limit under 3:00)
 
-Rules to keep in mind: the video must be under 3:00 and public on YouTube, with **no music and no copyrighted audio**. In OBS, mute Desktop Audio and record only your microphone (or record silently and add a voice track you made yourself).
+Rules: public on YouTube, under 3:00, **no music and no copyrighted audio**. In OBS, mute Desktop Audio and record only your microphone.
 
-Two windows are on screen the whole time: the **QNX 8.0 QEMU terminal** and the **dashboard**. The judges have to see the binary built with `qcc` and running on QNX, not only the web page.
+Ready-made 1920×1080 cards are in [video/](video/): `01_title.png`, `02_architecture.png`, `03_closing.png`. Their HTML sources sit next to them. After editing a card, run `powershell -ExecutionPolicy Bypass -File video\render.ps1` to re-render it.
+
+Every number you say must be one that is on screen in that recording. The table marks those places with *(read it)*.
 
 | Time | On screen | Narration |
 |---|---|---|
-| **0:00–0:12** | Title card: project name, "QNX SDP 8.0 · QEMU x86_64 · Robotics & Medical". | "A thruster robot with a hard real-time collision reflex, running on QNX 8.0." |
-| **0:12–0:35** | SDP terminal on the host: `qcc -V` (shows `gcc_ntox86_64`), then `make qnx`. Then `scp` the binary into the VM. | "We build with qcc from QNX SDP 8.0 for x86_64 and copy the binary into a QNX 8.0 virtual machine." |
-| **0:35–0:55** | QNX terminal: `uname -a` (shows QNX 8.0), then `/tmp/reflex_engine -H 10.0.2.2`. The banner shows `QNX Neutrino`, `SCHED_FIFO prio 60`, `MsgSend/MsgReceive/MsgReply`, and the 1 Hz status lines start. Second QNX shell: `pidin -p reflex_engine` shows priorities `60f`, `20f`, `10o`. | "Tier 1 is a SCHED_FIFO priority 60 thread. A kernel timer releases it every millisecond with a pulse that it receives with MsgReceive." |
-| **0:55–1:15** | Dashboard beside the QNX console. Point at **1000 Hz**, max jitter, **missed deadlines**. | "Each cycle runs a 36 beam LiDAR scan, avoids moving keep out zones and sets four thrusters. ClockCycles times every cycle." |
-| **1:15–1:40** | Press **O**. The obstacle flies at the robot, the REFLEX aura fires, thrusters swing. The QNX console prints `SPAWN_OBSTACLE delivered via MsgSend/MsgReceive/MsgReply in … us`. | "A sudden obstacle. The command reached the control thread as a QNX MsgSend. The reflex fired within the same millisecond; the dashboard shows the measured latency." |
-| **1:40–2:10** | Press **S**. Stress card turns red, `hogs -i 1` shows every core busy. Hold on the chart and the QNX status lines. Press **O** again under load. | "Now every core runs floating point stress at priority 10. Read the jitter and missed deadline numbers: this is what the scheduler does under full load." |
-| **2:10–2:25** | *(Optional contrast)* Same source built for Linux and run in WSL with stress on: the jitter trace goes ragged and missed deadlines climb. | "The same code on a general purpose kernel, under the same load." |
-| **2:25–2:40** | Closing card: "QNX 8.0 · ChannelCreate · timer pulse · MsgSend/MsgReceive · SCHED_FIFO · ClockCycles", plus the GitHub URL. | "The code, build steps and license are on GitHub." |
+| **0:00–0:10** | `01_title.png` | "A thruster robot gets one millisecond to see an obstacle and fire its thrusters. If the control loop is late, the robot hits what it was avoiding." |
+| **0:10–0:25** | `02_architecture.png` | "Three threads on QNX 8.0. The reflex loop runs SCHED_FIFO priority 60 at 1 kHz, released by a kernel timer pulse. Telemetry runs at priority 20. The CPU stress workers run at priority 10, one per core." |
+| **0:25–0:40** | Host terminal with SDP 8.0 loaded: `qcc -V` (shows `gcc_ntox86_64`), then `make qnx`, then `scp` the binary to the VM. | "We build with qcc from QNX SDP 8.0 for x86_64 and copy the binary into a QNX 8.0 QEMU virtual machine." |
+| **0:40–1:10** | QNX VM terminal: `uname -a` (QNX 8.0), then `/tmp/reflex_engine -H <host>`. The banner shows `QNX Neutrino`, `SCHED_FIFO prio 60` and `MsgSend/MsgReceive/MsgReply`. Second shell: `pidin -p reflex_engine` shows `60f`, `20f`, `10o`. Keep the 1 Hz status lines visible. | "It is running on QNX. Each line is one second of the loop: rate, worst jitter, worst loop time, missed deadlines *(read it)*. Commands from the dashboard reach the loop as an 8 byte QNX message with MsgSend." |
+| **1:10–1:30** | Dashboard beside the QNX console, no load. | "Normal operation: *(read the Hz and the missed deadline count)*." |
+| **1:30–2:00** | Press **S** (Toggle 100% CPU stress). In a QNX shell, `hogs -i 1` shows the cores busy. Hold on the chart and the console. | "Now every core runs floating point stress at priority 10. Watch the loop time against the 1 ms line *(read jitter and missed deadlines)*." |
+| **2:00–2:30** | Still under load, press **O** (Spawn sudden obstacle) three or four times, about two seconds apart. The red EVASIVE THRUST ring fires; the console prints each `SPAWN_OBSTACLE delivered … in … us`. | "Each command arrives by MsgSend in *(read it)* microseconds. The reflex computes and latches the evasive thrust *(read the reflex latency)* after the timer wakes it. Collisions and keep out zone violations: *(read the counter)*." |
+| **2:30–2:45** | Browser on the GitHub repo: README, LICENSE, the MIT badge in About, CODELAB.md. Then `03_closing.png`. | "Source, build steps, an MIT license and a step by step codelab are on GitHub." |
 
-Say only what the run you recorded actually shows. If the QNX VM misses deadlines under stress (QEMU can, when the host is busy), say so, or give the VM dedicated vCPUs with KVM/WHPX and record again. Do not narrate "zero missed" unless the counter shows zero.
+Words to avoid unless the recording proves them: "zero missed", "under 10 microseconds", "never collides". If the VM misses deadlines under load (QEMU can, when the host is busy), give it two or more vCPUs with KVM or WHPX, close heavy host programs, and record again. Or say what happened.
 
 ---
 ## 8. Troubleshooting
